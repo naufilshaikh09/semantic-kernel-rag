@@ -1,0 +1,91 @@
+import { useRef } from 'react'
+import { Upload, FileText, Loader2, AlertCircle } from 'lucide-react'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { listDocuments, uploadDocument } from '@/api/client'
+import { cn } from '@/lib/utils'
+
+export function DocumentUpload() {
+  const fileRef = useRef<HTMLInputElement>(null)
+  const queryClient = useQueryClient()
+
+  const { data: docs = [], isError } = useQuery({
+    queryKey: ['documents'],
+    queryFn: listDocuments,
+    retry: 2,
+  })
+
+  const upload = useMutation({
+    mutationFn: (file: File) => uploadDocument(file),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['documents'] }),
+  })
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (file) upload.mutate(file)
+    if (fileRef.current) fileRef.current.value = ''
+  }
+
+  return (
+    <div className="p-3 space-y-3">
+      <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-500 px-1">
+        Documents
+      </h3>
+
+      <button
+        onClick={() => fileRef.current?.click()}
+        disabled={upload.isPending}
+        className={cn(
+          'w-full flex items-center gap-2 rounded-lg border border-dashed px-3 py-2.5',
+          'text-xs transition-colors',
+          upload.isPending
+            ? 'border-[#3e3e3e] text-gray-500 cursor-not-allowed'
+            : 'border-[#3e3e3e] text-gray-500 hover:border-violet-500 hover:text-violet-400 cursor-pointer'
+        )}
+      >
+        {upload.isPending ? (
+          <Loader2 size={13} className="animate-spin" />
+        ) : (
+          <Upload size={13} />
+        )}
+        {upload.isPending ? 'Uploading...' : 'Upload document'}
+      </button>
+
+      {upload.isError && (
+        <div className="flex items-center gap-1.5 text-xs text-red-400 px-1">
+          <AlertCircle size={12} />
+          Upload failed
+        </div>
+      )}
+
+      {upload.isSuccess && (
+        <div className="text-xs text-green-400 px-1">
+          Uploaded (indexing is a placeholder)
+        </div>
+      )}
+
+      <input
+        ref={fileRef}
+        type="file"
+        accept=".txt,.md,.pdf,.docx"
+        onChange={handleFileChange}
+        className="hidden"
+        aria-label="Choose file to upload"
+      />
+
+      {isError ? (
+        <p className="text-xs text-gray-600 px-1">Could not load documents</p>
+      ) : docs.length > 0 ? (
+        <ul className="space-y-1">
+          {docs.map((name, i) => (
+            <li key={i} className="flex items-center gap-1.5 text-xs text-gray-500 px-1 truncate">
+              <FileText size={11} className="flex-shrink-0" />
+              <span className="truncate">{name}</span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-xs text-gray-600 px-1">No documents uploaded yet</p>
+      )}
+    </div>
+  )
+}

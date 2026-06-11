@@ -9,6 +9,7 @@ public sealed class AiOptions
 
     public OpenAiOptions OpenAI { get; init; } = new();
     public AzureOpenAiOptions AzureOpenAI { get; init; } = new();
+    public VectorStoreOptions VectorStore { get; init; } = new();
 }
 
 public sealed class OpenAiOptions
@@ -26,4 +27,10 @@ public sealed class AzureOpenAiOptions
     public string Endpoint { get; init; } = string.Empty;
     public string ChatDeployment { get; init; } = "gpt-4o";
     public string EmbeddingDeployment { get; init; } = "text-embedding-3-small";
+}
+
+public sealed class VectorStoreOptions
+{
+    /// <summary>"InMemory" (default) or "Qdrant"</summary>
+    public string Provider { get; init; } = "InMemory";
 }

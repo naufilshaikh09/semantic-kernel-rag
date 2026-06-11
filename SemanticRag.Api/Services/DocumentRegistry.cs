@@ -2,17 +2,20 @@ using System.Collections.Concurrent;
 
 namespace SemanticRag.Api.Services;
 
-/// <summary>
-/// Singleton in-memory registry of indexed document names.
-/// Survives across scoped requests since documents persist in the InMemoryVectorStore.
-/// </summary>
 public sealed class DocumentRegistry
 {
-    private readonly ConcurrentDictionary<string, byte> _names = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, List<Guid>> _docs = new(StringComparer.OrdinalIgnoreCase);
 
-    public void Register(string name) => _names[name] = 0;
+    public void Register(string name, IEnumerable<Guid> chunkIds) => _docs[name] = chunkIds.ToList();
 
-    public IReadOnlyList<string> GetAll() => [.. _names.Keys.Order()];
+    public bool IsRegistered(string name) => _docs.ContainsKey(name);
 
-    public bool HasDocuments => !_names.IsEmpty;
+    public IReadOnlyList<Guid> GetChunkIds(string name)
+        => _docs.TryGetValue(name, out var ids) ? ids : [];
+
+    public bool Unregister(string name) => _docs.TryRemove(name, out _);
+
+    public IReadOnlyList<string> GetAll() => [.. _docs.Keys.Order()];
+
+    public bool HasDocuments => !_docs.IsEmpty;
 }

@@ -1,23 +1,27 @@
 using System.Text;
+using System.Text.Json;
 using SemanticRag.Api.Services;
 
 namespace SemanticRag.Api.Endpoints;
 
 public static class ChatEndpoints
 {
+    private static readonly JsonSerializerOptions JsonOpts = new(JsonSerializerDefaults.Web);
+
     public static IEndpointRouteBuilder MapChatEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/chat").WithTags("Chat");
 
         group.MapPost("/", async (ChatRequest req, IRagService rag, CancellationToken ct) =>
         {
-            var reply = await rag.ChatAsync(req.Message, ct);
-            return Results.Ok(new ChatResponse(reply));
+            var (reply, sources) = await rag.ChatAsync(req.Message, req.History, ct);
+            var sourceDtos = sources.Select(s => new SourceChunk(s.DocumentName, s.ChunkIndex, s.PageNumber, s.Excerpt)).ToList();
+            return Results.Ok(new ChatResponse(reply, sourceDtos));
         })
         .WithName("Chat")
         .WithSummary("Send a message and receive a complete response");
 
-        group.MapGet("/stream", (string message, IRagService rag, HttpContext ctx, CancellationToken ct) =>
+        group.MapPost("/stream", (ChatRequest req, IRagService rag, HttpContext ctx, CancellationToken ct) =>
         {
             ctx.Response.Headers.ContentType = "text/event-stream";
             ctx.Response.Headers.CacheControl = "no-cache";
@@ -25,9 +29,22 @@ public static class ChatEndpoints
 
             return Results.Stream(async stream =>
             {
-                await foreach (var chunk in rag.StreamChatAsync(message, ct))
+                await foreach (var chunk in rag.StreamChatAsync(req.Message, req.History, ct))
                 {
-                    var line = $"data: {chunk}\n\n";
+                    string line;
+                    if (chunk is SourcesChunk sc)
+                    {
+                        var sourceDtos = sc.Sources.Select(s => new SourceChunk(s.DocumentName, s.ChunkIndex, s.PageNumber, s.Excerpt));
+                        var json = JsonSerializer.Serialize(sourceDtos, JsonOpts);
+                        line = $"event: sources\ndata: {json}\n\n";
+                    }
+                    else if (chunk is TextChunk tc)
+                    {
+                        if (string.IsNullOrEmpty(tc.Delta)) continue;
+                        line = $"data: {tc.Delta}\n\n";
+                    }
+                    else continue;
+
                     await stream.WriteAsync(Encoding.UTF8.GetBytes(line), ct);
                     await stream.FlushAsync(ct);
                 }
@@ -42,5 +59,6 @@ public static class ChatEndpoints
     }
 }
 
-public record ChatRequest(string Message);
-public record ChatResponse(string Reply);
+public record SourceChunk(string DocumentName, int ChunkIndex, int PageNumber, string Excerpt);
+public record ChatRequest(string Message, IReadOnlyList<HistoryMessage>? History = null);
+public record ChatResponse(string Reply, IReadOnlyList<SourceChunk>? Sources = null);

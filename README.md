@@ -1,6 +1,6 @@
 # SemanticRag
 
-A RAG (Retrieval-Augmented Generation) chat application built with:
+A production-quality RAG (Retrieval-Augmented Generation) chat application built with:
 
 - **.NET Aspire** — orchestration, telemetry, service discovery
 - **Semantic Kernel** — LLM abstraction (OpenAI primary, Azure OpenAI optional)
@@ -8,7 +8,17 @@ A RAG (Retrieval-Augmented Generation) chat application built with:
 - **React 19 + Vite + TypeScript** — dark-themed chat UI
 - **Tailwind CSS v4** — styling
 
-> **Note:** RAG logic (document chunking, embedding, vector retrieval) is scaffolded as stubs. The chat endpoint calls the AI directly. RAG implementation is planned for a future phase.
+---
+
+## Features
+
+- **Multi-turn conversation memory** — full chat history passed to the LLM; follow-up questions work naturally
+- **Semantic-aware chunking** — text splits at paragraph → sentence → word boundaries, preserving meaning
+- **Source citations** — every response includes source pills showing which document (and page) answered the question
+- **Document management** — upload, list, and delete documents; duplicate uploads are rejected (409)
+- **Relevance filtering** — chunks below cosine score 0.3 are excluded from context
+- **Context token budget** — top-k chunks are trimmed to fit within 3,000 tokens
+- **Persistent vector store (optional)** — swap `InMemory` for Qdrant via a single config flag; Aspire provisions the container automatically
 
 ---
 
@@ -55,7 +65,7 @@ cd SemanticRag
 dotnet run
 ```
 
-The Aspire dashboard will open automatically. Both services show in the dashboard with their logs.
+The Aspire dashboard opens automatically. Both services are listed with live logs.
 
 | Service | URL |
 |---|---|
@@ -64,7 +74,7 @@ The Aspire dashboard will open automatically. Both services show in the dashboar
 | API Reference (Scalar) | http://localhost:5123/scalar/v1 |
 | API health check | http://localhost:5123/health |
 
-> **Note:** The exact API port is dynamically assigned by Aspire. `5123` is the default from `launchSettings.json` when running the API directly. Vite proxies `/api` to the correct URL automatically.
+> The exact API port is dynamically assigned by Aspire. `5123` is the default when running the API standalone. Vite proxies `/api` to the correct URL automatically.
 
 ---
 
@@ -74,26 +84,27 @@ The Aspire dashboard will open automatically. Both services show in the dashboar
 
 ```bash
 curl http://localhost:5123/health
-# {"status":"Healthy","totalDuration":"...","entries":{"self":{"data":{},...}}}
 ```
 
-### Non-streaming chat
+### Non-streaming chat (with optional history)
 
 ```bash
 curl -X POST http://localhost:5123/api/chat \
   -H "Content-Type: application/json" \
-  -d '{"message": "What is retrieval-augmented generation?"}'
-# {"reply":"RAG is a technique that..."}
+  -d '{"message": "What is RAG?", "history": []}'
+# {"reply":"...", "sources":[{"documentName":"...","chunkIndex":0,"pageNumber":1,"excerpt":"..."}]}
 ```
 
 ### Streaming chat (SSE)
 
 ```bash
-curl -N "http://localhost:5123/api/chat/stream?message=Hello"
-# data: Hello
-# data: !
-# data:  How
-# ...
+curl -N -X POST http://localhost:5123/api/chat/stream \
+  -H "Content-Type: application/json" \
+  -d '{"message": "Summarise the uploaded document", "history": []}'
+# event: sources
+# data: [{"documentName":"report.pdf","chunkIndex":0,"pageNumber":2,"excerpt":"..."}]
+#
+# data: The document covers...
 # data: [DONE]
 ```
 
@@ -101,16 +112,23 @@ curl -N "http://localhost:5123/api/chat/stream?message=Hello"
 
 ```bash
 curl http://localhost:5123/api/documents
-# ["(No documents indexed yet — RAG logic is a placeholder)"]
+# ["report.pdf","notes.txt"]
 ```
 
-### Upload a document (stub)
+### Upload a document
 
 ```bash
-echo "This is a test document about RAG systems." > /tmp/test.txt
 curl -X POST http://localhost:5123/api/documents/upload \
-  -F "file=@/tmp/test.txt"
-# 202 Accepted: {"fileName":"test.txt","status":"Queued (stub — indexing not yet implemented)"}
+  -F "file=@/path/to/document.pdf"
+# 200 OK: {"fileName":"document.pdf","chunks":42}
+# 409 Conflict if already indexed — delete first
+```
+
+### Delete a document
+
+```bash
+curl -X DELETE http://localhost:5123/api/documents/document.pdf
+# 204 No Content
 ```
 
 ### API Reference (Scalar)
@@ -122,11 +140,11 @@ Open `http://localhost:5123/scalar/v1` to explore and test all endpoints interac
 ## Using the React UI
 
 1. Open `http://localhost:5173`
-2. Type a message in the input box and press **Enter** (or click Send)
-3. The response streams in token-by-token
-4. Click **Upload document** in the sidebar to test the upload stub
-5. Click **Stop** (square icon) during streaming to cancel the request
-6. Click **Clear chat** to reset the conversation
+2. Upload one or more documents using the sidebar panel (`.txt`, `.md`, `.csv`, `.pdf` supported)
+3. Ask questions — responses stream in token-by-token with source citations below each answer
+4. Continue the conversation naturally; the LLM has full context of prior messages
+5. Click **Stop** during streaming to cancel
+6. Delete documents from the sidebar; re-upload the same file after deletion
 
 ---
 
@@ -165,12 +183,34 @@ dotnet user-secrets set "Ai:AzureOpenAI:Endpoint" "https://your-resource.openai.
 
 ---
 
+## Persistent Vector Store (Qdrant)
+
+By default the app uses an in-memory vector store — all indexed documents are lost on restart. To persist across restarts, switch to Qdrant:
+
+1. In `SemanticRag.Api/appsettings.json`:
+
+```json
+{
+  "Ai": {
+    "VectorStore": {
+      "Provider": "Qdrant"
+    }
+  }
+}
+```
+
+2. Run via Aspire (`cd SemanticRag && dotnet run`) — it provisions the Qdrant container automatically.
+
+On restart, the `DocumentRegistrySeeder` repopulates the in-memory document registry by scanning the Qdrant collection, so previously indexed documents are immediately available.
+
+---
+
 ## Project Structure
 
 ```
 SemanticRag/
 ├── SemanticRag/                    Aspire AppHost (orchestrator)
-│   ├── AppHost.cs                  Registers API + React frontend
+│   ├── AppHost.cs                  Registers API, React frontend, Qdrant
 │   └── SemanticRag.csproj
 │
 ├── SemanticRag.ServiceDefaults/    Shared Aspire defaults
@@ -179,23 +219,30 @@ SemanticRag/
 │
 ├── SemanticRag.Api/                ASP.NET Core Web API
 │   ├── Configuration/
-│   │   └── AiOptions.cs            Provider config model
+│   │   └── AiOptions.cs            Provider + VectorStore config model
 │   ├── Endpoints/
-│   │   ├── ChatEndpoints.cs        POST /api/chat, GET /api/chat/stream
-│   │   └── DocumentEndpoints.cs    GET /api/documents, POST /api/documents/upload
+│   │   ├── ChatEndpoints.cs        POST /api/chat, POST /api/chat/stream (SSE)
+│   │   └── DocumentEndpoints.cs    GET/POST/DELETE /api/documents
+│   ├── Models/
+│   │   └── DocumentChunk.cs        Vector store record (embedding + metadata)
 │   ├── Services/
-│   │   └── RagService.cs           IRagService + stub implementation
-│   └── Program.cs                  App startup, DI, SK registration
+│   │   ├── RagService.cs           IRagService — retrieval, indexing, deletion
+│   │   ├── TextChunker.cs          Semantic-aware chunking (paragraph/sentence/word)
+│   │   ├── TextExtractor.cs        ITextExtractor — plain text + PDF (PdfPig)
+│   │   ├── DocumentRegistry.cs     Singleton chunk-ID registry for deletion + dedup
+│   │   ├── DocumentRegistrySeeder.cs  Repopulates registry from Qdrant on startup
+│   │   └── TokenEstimator.cs       ~4 chars/token heuristic for context budgeting
+│   └── Program.cs                  App startup, DI, SK + vector store registration
 │
 ├── react-frontend/                 React + Vite + TypeScript
 │   └── src/
-│       ├── api/client.ts           Typed API client (fetch + SSE)
-│       ├── hooks/useChat.ts        Streaming chat state hook
+│       ├── api/client.ts           Typed API client (fetch + SSE, history, delete)
+│       ├── hooks/useChat.ts        Streaming chat state — history slice, sources
 │       ├── components/
-│       │   ├── chat/               ChatWindow, MessageBubble, ChatInput
-│       │   ├── documents/          DocumentUpload (React Query)
+│       │   ├── chat/               ChatWindow, MessageBubble (source pills), ChatInput
+│       │   ├── documents/          DocumentUpload with delete (React Query)
 │       │   └── layout/             Sidebar, Header
-│       └── types/index.ts          Message, Conversation interfaces
+│       └── types/index.ts          Message, SourceChunk interfaces
 │
 └── README.md
 ```
@@ -210,15 +257,4 @@ The Aspire dashboard provides:
 - **Metrics** — request counts, latency histograms
 - **Resources** — start/stop/restart individual services
 
-Access it at: `https://localhost:17181` (you may need to accept the self-signed certificate)
-
----
-
-## Next Steps (RAG Implementation)
-
-The following are stubbed and ready for implementation:
-
-1. **`RagService.IndexDocumentAsync`** — parse uploaded files, chunk text, generate embeddings with `ITextEmbeddingGenerationService`, upsert into the `InMemoryVectorStore`
-2. **`RagService.StreamChatAsync` / `ChatAsync`** — retrieve top-k relevant chunks from the vector store, inject them as context into the Semantic Kernel prompt
-3. **`DocumentEndpoints` upload** — add proper text extraction (PDF, DOCX) before indexing
-4. **Vector store** — replace `InMemoryVectorStore` with a persistent store (Qdrant, PostgreSQL with pgvector, Azure AI Search) for production use
+Access it at: `https://localhost:17181` (accept the self-signed certificate on first visit)

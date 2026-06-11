@@ -1,7 +1,7 @@
 import { useRef } from 'react'
-import { Upload, FileText, Loader2, AlertCircle, CheckCircle2 } from 'lucide-react'
+import { Upload, FileText, Loader2, AlertCircle, CheckCircle2, Trash2 } from 'lucide-react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { listDocuments, uploadDocument } from '@/api/client'
+import { listDocuments, uploadDocument, deleteDocument } from '@/api/client'
 import { cn } from '@/lib/utils'
 
 export function DocumentUpload() {
@@ -16,6 +16,11 @@ export function DocumentUpload() {
 
   const upload = useMutation({
     mutationFn: (file: File) => uploadDocument(file),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['documents'] }),
+  })
+
+  const remove = useMutation({
+    mutationFn: (name: string) => deleteDocument(name),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['documents'] }),
   })
 
@@ -64,6 +69,13 @@ export function DocumentUpload() {
         </div>
       )}
 
+      {remove.isError && (
+        <div className="flex items-center gap-1.5 text-xs text-red-400 px-1">
+          <AlertCircle size={12} />
+          {remove.error instanceof Error ? remove.error.message : 'Delete failed'}
+        </div>
+      )}
+
       <input
         ref={fileRef}
         type="file"
@@ -78,9 +90,21 @@ export function DocumentUpload() {
       ) : docs.length > 0 ? (
         <ul className="space-y-1">
           {docs.map((name, i) => (
-            <li key={i} className="flex items-center gap-1.5 text-xs text-gray-500 px-1 truncate">
+            <li key={i} className="flex items-center gap-1.5 text-xs text-gray-500 px-1 group">
               <FileText size={11} className="flex-shrink-0" />
-              <span className="truncate">{name}</span>
+              <span className="truncate flex-1">{name}</span>
+              <button
+                onClick={() => remove.mutate(name)}
+                disabled={remove.isPending && remove.variables === name}
+                className="opacity-0 group-hover:opacity-100 transition-opacity text-gray-600 hover:text-red-400 flex-shrink-0"
+                aria-label={`Delete ${name}`}
+              >
+                {remove.isPending && remove.variables === name ? (
+                  <Loader2 size={11} className="animate-spin" />
+                ) : (
+                  <Trash2 size={11} />
+                )}
+              </button>
             </li>
           ))}
         </ul>

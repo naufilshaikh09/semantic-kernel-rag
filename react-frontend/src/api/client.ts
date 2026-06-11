@@ -1,28 +1,42 @@
+import type { SourceChunk } from '@/types'
+
 const BASE_URL = '/api'
 
-export async function chatOnce(message: string): Promise<string> {
+export interface HistoryMessage {
+  role: 'user' | 'assistant'
+  content: string
+}
+
+export type StreamEvent =
+  | { type: 'text'; delta: string }
+  | { type: 'sources'; sources: SourceChunk[] }
+
+export async function chatOnce(message: string, history?: HistoryMessage[]): Promise<{ reply: string; sources: SourceChunk[] }> {
   const res = await fetch(`${BASE_URL}/chat`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ message }),
+    body: JSON.stringify({ message, history }),
   })
   if (!res.ok) throw new Error(`Chat failed: ${res.statusText}`)
-  const data = await res.json() as { reply: string }
-  return data.reply
+  return res.json() as Promise<{ reply: string; sources: SourceChunk[] }>
 }
 
 export async function* chatStreamFetch(
   message: string,
+  history?: HistoryMessage[],
   signal?: AbortSignal
-): AsyncGenerator<string> {
-  const res = await fetch(
-    `${BASE_URL}/chat/stream?message=${encodeURIComponent(message)}`,
-    { signal }
-  )
+): AsyncGenerator<StreamEvent> {
+  const res = await fetch(`${BASE_URL}/chat/stream`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ message, history }),
+    signal,
+  })
   if (!res.ok || !res.body) throw new Error(`Stream failed: ${res.statusText}`)
 
   const reader = res.body.getReader()
   const decoder = new TextDecoder()
+  let currentEvent = ''
 
   try {
     while (true) {
@@ -31,10 +45,18 @@ export async function* chatStreamFetch(
       const text = decoder.decode(value, { stream: true })
       const lines = text.split('\n')
       for (const line of lines) {
-        if (line.startsWith('data: ')) {
+        if (line.startsWith('event: ')) {
+          currentEvent = line.slice(7).trim()
+        } else if (line.startsWith('data: ')) {
           const data = line.slice(6)
           if (data.trimEnd() === '[DONE]') return
-          if (data) yield data
+          if (!data) continue
+          if (currentEvent === 'sources') {
+            yield { type: 'sources', sources: JSON.parse(data) as SourceChunk[] }
+            currentEvent = ''
+          } else {
+            yield { type: 'text', delta: data }
+          }
         }
       }
     }
@@ -64,4 +86,11 @@ export async function uploadDocument(file: File): Promise<void> {
     } catch { /* non-JSON response */ }
     throw new Error(String(detail))
   }
+}
+
+export async function deleteDocument(documentName: string): Promise<void> {
+  const res = await fetch(`${BASE_URL}/documents/${encodeURIComponent(documentName)}`, {
+    method: 'DELETE',
+  })
+  if (!res.ok && res.status !== 404) throw new Error(`Delete failed: ${res.statusText}`)
 }

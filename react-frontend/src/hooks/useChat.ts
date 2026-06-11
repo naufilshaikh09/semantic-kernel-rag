@@ -1,5 +1,6 @@
 import { useState, useCallback, useRef } from 'react'
 import { chatStreamFetch } from '@/api/client'
+import type { HistoryMessage } from '@/api/client'
 import type { Message } from '@/types'
 
 export function useChat() {
@@ -26,18 +27,32 @@ export function useChat() {
       isStreaming: true,
     }
 
+    // Capture history before state update — does not include the current message
+    const historySlice: HistoryMessage[] = messages
+      .filter(m => !m.isStreaming)
+      .slice(-10)
+      .map(m => ({ role: m.role, content: m.content }))
+
     setMessages(prev => [...prev, userMsg, assistantMsg])
     setIsStreaming(true)
 
     abortRef.current = new AbortController()
 
     try {
-      for await (const chunk of chatStreamFetch(text, abortRef.current.signal)) {
-        setMessages(prev =>
-          prev.map(m =>
-            m.id === assistantId ? { ...m, content: m.content + chunk } : m
+      for await (const event of chatStreamFetch(text, historySlice, abortRef.current.signal)) {
+        if (event.type === 'sources') {
+          setMessages(prev =>
+            prev.map(m =>
+              m.id === assistantId ? { ...m, sources: event.sources } : m
+            )
           )
-        )
+        } else if (event.type === 'text') {
+          setMessages(prev =>
+            prev.map(m =>
+              m.id === assistantId ? { ...m, content: m.content + event.delta } : m
+            )
+          )
+        }
       }
     } catch (err) {
       if ((err as Error).name !== 'AbortError') {
@@ -58,7 +73,7 @@ export function useChat() {
       setIsStreaming(false)
       abortRef.current = null
     }
-  }, [isStreaming])
+  }, [isStreaming, messages])
 
   const clearMessages = useCallback(() => setMessages([]), [])
 

@@ -30,11 +30,11 @@ public static class DocumentEndpoints
                 if (extractor is null)
                     return Results.BadRequest(new { Error = $"Unsupported file type '{Path.GetExtension(file.FileName)}'. Supported: .txt, .md, .csv, .pdf" });
 
-                string text;
+                IReadOnlyList<PagedTextSegment> segments;
                 try
                 {
                     using var stream = file.OpenReadStream();
-                    text = await extractor.ExtractAsync(stream, file.FileName, ct);
+                    segments = await extractor.ExtractPagedAsync(stream, file.FileName, ct);
                 }
                 catch (Exception ex)
                 {
@@ -42,20 +42,21 @@ public static class DocumentEndpoints
                     return Results.BadRequest(new { Error = $"Could not read '{file.FileName}': {ex.Message}" });
                 }
 
-                if (string.IsNullOrWhiteSpace(text))
+                if (segments.Count == 0 || segments.All(s => string.IsNullOrWhiteSpace(s.Text)))
                     return Results.UnprocessableEntity(new { Error = "Could not extract any text from the file. It may be a scanned image PDF with no selectable text." });
 
                 try
                 {
-                    await rag.IndexDocumentAsync(file.FileName, text, ct);
+                    await rag.IndexDocumentAsync(file.FileName, segments, ct);
+                }
+                catch (InvalidOperationException ex)
+                {
+                    return Results.Conflict(new { Error = ex.Message });
                 }
                 catch (Exception ex)
                 {
                     logger.LogError(ex, "Indexing failed for {FileName}", file.FileName);
-                    return Results.Problem(
-                        title: "Indexing failed",
-                        detail: ex.Message,
-                        statusCode: 500);
+                    return Results.Problem(title: "Indexing failed", detail: ex.Message, statusCode: 500);
                 }
 
                 return Results.Accepted("/api/documents", new { file.FileName, Status = "Indexed" });
@@ -69,6 +70,14 @@ public static class DocumentEndpoints
         .WithName("UploadDocument")
         .WithSummary("Upload and index a document (.txt, .md, .csv, .pdf)")
         .DisableAntiforgery();
+
+        group.MapDelete("/{documentName}", async (string documentName, IRagService rag, CancellationToken ct) =>
+        {
+            var deleted = await rag.DeleteDocumentAsync(documentName, ct);
+            return deleted ? Results.NoContent() : Results.NotFound();
+        })
+        .WithName("DeleteDocument")
+        .WithSummary("Remove a document and its indexed chunks");
 
         return app;
     }

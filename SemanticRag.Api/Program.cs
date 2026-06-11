@@ -1,8 +1,11 @@
-#pragma warning disable SKEXP0001  // InMemory vector store is experimental
+#pragma warning disable SKEXP0001  // InMemory / Qdrant vector stores are experimental
+#pragma warning disable MEVD9001   // IVectorStore is experimental
 #pragma warning disable CS0618     // AddOpenAITextEmbeddingGeneration is obsolete but stable
 
+using Microsoft.Extensions.VectorData;
 using Microsoft.SemanticKernel;
 using Microsoft.SemanticKernel.Connectors.InMemory;
+using Qdrant.Client;
 using Scalar.AspNetCore;
 using SemanticRag.Api.Configuration;
 using SemanticRag.Api.Endpoints;
@@ -41,8 +44,20 @@ else
         apiKey: aiOptions.OpenAI.ApiKey);
 }
 
-// Vector store and RAG services
-builder.Services.AddSingleton<InMemoryVectorStore>();
+// Vector store selection: InMemory (default) or Qdrant (persistent)
+if (aiOptions.VectorStore.Provider.Equals("Qdrant", StringComparison.OrdinalIgnoreCase))
+{
+    builder.AddQdrantClient("qdrant");
+    builder.Services.AddSingleton<VectorStore>(sp =>
+        new Microsoft.SemanticKernel.Connectors.Qdrant.QdrantVectorStore(
+            sp.GetRequiredService<QdrantClient>(), ownsClient: false));
+    builder.Services.AddHostedService<DocumentRegistrySeeder>();
+}
+else
+{
+    builder.Services.AddSingleton<VectorStore, InMemoryVectorStore>();
+}
+
 builder.Services.AddSingleton<DocumentRegistry>();
 builder.Services.AddSingleton<ITextExtractor, PlainTextExtractor>();
 builder.Services.AddSingleton<ITextExtractor, PdfTextExtractor>();

@@ -24,7 +24,7 @@ public sealed class DocumentChunk
     [VectorStoreData]
     public int StartOffset { get; set; }
 
-    // text-embedding-3-small = 1536 dimensions
-    [VectorStoreVector(1536)]
+    // text-embedding-3-small = 1536 dimensions; cosine similarity so score is always in [0,1] (higher = better)
+    [VectorStoreVector(1536, DistanceFunction = DistanceFunction.CosineSimilarity)]
     public ReadOnlyMemory<float> Embedding { get; set; }
 }

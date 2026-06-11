@@ -1,9 +1,11 @@
+using SharpToken;
+
 namespace SemanticRag.Api.Services;
 
 public static class TokenEstimator
 {
-    /// <summary>
-    /// Rough estimate: 1 token ≈ 4 characters for English prose.
-    /// </summary>
-    public static int Estimate(string text) => (text.Length + 3) / 4;
+    // cl100k_base is the encoding used by gpt-4o and text-embedding-3-small
+    private static readonly GptEncoding Encoding = GptEncoding.GetEncoding("cl100k_base");
+
+    public static int Estimate(string text) => Encoding.CountTokens(text);
 }

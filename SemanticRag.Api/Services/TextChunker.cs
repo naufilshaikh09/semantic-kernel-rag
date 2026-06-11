@@ -12,19 +12,27 @@ public static class TextChunker
         var paragraphs = text.Replace("\r\n", "\n")
             .Split(["\n\n"], StringSplitOptions.RemoveEmptyEntries);
 
+        string overlapTail = string.Empty;
+
         foreach (var paragraph in paragraphs)
         {
             var trimmed = paragraph.Trim();
             if (trimmed.Length == 0) continue;
 
-            if (trimmed.Length <= chunkSize)
+            // Prepend overlap from the previous chunk/paragraph
+            var effective = overlapTail.Length > 0
+                ? overlapTail + " " + trimmed
+                : trimmed;
+
+            if (effective.Length <= chunkSize)
             {
-                chunks.Add(trimmed);
+                chunks.Add(effective);
+                overlapTail = TailOf(effective, overlap);
                 continue;
             }
 
             // Paragraph too large — try sentence-level splits
-            var sentences = SplitSentences(trimmed);
+            var sentences = SplitSentences(effective);
             var buffer = new StringBuilder();
 
             foreach (var sentence in sentences)
@@ -35,14 +43,23 @@ public static class TextChunker
                 if (s.Length > chunkSize)
                 {
                     // Single sentence exceeds limit — fall back to word-boundary char split
-                    if (buffer.Length > 0) { chunks.Add(buffer.ToString().Trim()); buffer.Clear(); }
-                    chunks.AddRange(SplitByChars(s, chunkSize, overlap));
+                    if (buffer.Length > 0)
+                    {
+                        chunks.Add(buffer.ToString().Trim());
+                        overlapTail = TailOf(buffer.ToString().Trim(), overlap);
+                        buffer.Clear();
+                    }
+                    var charChunks = SplitByChars(s, chunkSize, overlap).ToList();
+                    chunks.AddRange(charChunks);
+                    overlapTail = charChunks.Count > 0 ? TailOf(charChunks[^1], overlap) : string.Empty;
                 }
                 else if (buffer.Length > 0 && buffer.Length + 1 + s.Length > chunkSize)
                 {
-                    chunks.Add(buffer.ToString().Trim());
+                    var completed = buffer.ToString().Trim();
+                    chunks.Add(completed);
+                    overlapTail = TailOf(completed, overlap);
                     buffer.Clear();
-                    buffer.Append(s);
+                    buffer.Append(overlapTail.Length > 0 ? overlapTail + " " + s : s);
                 }
                 else
                 {
@@ -51,7 +68,12 @@ public static class TextChunker
                 }
             }
 
-            if (buffer.Length > 0) chunks.Add(buffer.ToString().Trim());
+            if (buffer.Length > 0)
+            {
+                var last = buffer.ToString().Trim();
+                chunks.Add(last);
+                overlapTail = TailOf(last, overlap);
+            }
         }
 
         return chunks.Where(c => c.Length > 0).ToList();
@@ -81,6 +103,15 @@ public static class TextChunker
         }
 
         return annotated;
+    }
+
+    // Returns the last `length` characters of `text`, trimmed to a word boundary
+    private static string TailOf(string text, int length)
+    {
+        if (text.Length <= length) return text;
+        var tail = text[^length..];
+        var firstSpace = tail.IndexOf(' ');
+        return firstSpace > 0 ? tail[firstSpace..].TrimStart() : tail;
     }
 
     private static List<string> SplitSentences(string text)

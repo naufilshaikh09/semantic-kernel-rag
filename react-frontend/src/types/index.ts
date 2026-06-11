@@ -3,6 +3,7 @@ export interface SourceChunk {
   chunkIndex: number
   pageNumber: number
   excerpt: string
+  score: number
 }
 
 export interface Message {
@@ -11,6 +12,8 @@ export interface Message {
   content: string
   timestamp: Date
   isStreaming?: boolean
+  isError?: boolean
+  errorMessage?: string
   sources?: SourceChunk[]
 }
 

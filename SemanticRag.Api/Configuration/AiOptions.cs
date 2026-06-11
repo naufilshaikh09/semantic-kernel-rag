@@ -34,3 +34,26 @@ public sealed class VectorStoreOptions
     /// <summary>"InMemory" (default) or "Qdrant"</summary>
     public string Provider { get; init; } = "InMemory";
 }
+
+public sealed class RagOptions
+{
+    public const string SectionName = "Ai:Rag";
+
+    /// <summary>Final number of chunks injected into the prompt.</summary>
+    public int TopK { get; init; } = 6;
+
+    /// <summary>Initial over-fetch before dedup/diversify. Must be >= TopK.</summary>
+    public int CandidateK { get; init; } = 20;
+
+    /// <summary>Approximate token budget for all context chunks combined.</summary>
+    public int MaxContextTokens { get; init; } = 3000;
+
+    /// <summary>Minimum cosine similarity score [0,1] to accept a chunk.</summary>
+    public double MinRelevanceScore { get; init; } = 0.3;
+
+    /// <summary>Maximum number of recent history turns passed to the LLM.</summary>
+    public int HistoryWindow { get; init; } = 10;
+
+    /// <summary>Max chunks taken from a single document (diversity cap).</summary>
+    public int MaxChunksPerDocument { get; init; } = 3;
+}

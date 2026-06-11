@@ -1,12 +1,39 @@
-import { useState, useCallback, useRef } from 'react'
+import { useState, useCallback, useRef, useEffect } from 'react'
 import { chatStreamFetch } from '@/api/client'
 import type { HistoryMessage } from '@/api/client'
 import type { Message } from '@/types'
 
+const STORAGE_KEY = 'semanticrag:chat'
+
+function loadMessages(): Message[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw) as Message[]
+    // Revive Date fields that were serialised as strings
+    return parsed.map(m => ({ ...m, timestamp: new Date(m.timestamp), isStreaming: false }))
+  } catch {
+    return []
+  }
+}
+
+function saveMessages(messages: Message[]) {
+  try {
+    // Only persist completed messages (not mid-stream state)
+    const toSave = messages.filter(m => !m.isStreaming)
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(toSave))
+  } catch { /* quota exceeded or private browsing */ }
+}
+
 export function useChat() {
-  const [messages, setMessages] = useState<Message[]>([])
+  const [messages, setMessages] = useState<Message[]>(loadMessages)
   const [isStreaming, setIsStreaming] = useState(false)
   const abortRef = useRef<AbortController | null>(null)
+
+  // Persist messages to localStorage whenever they change (completed messages only)
+  useEffect(() => {
+    saveMessages(messages)
+  }, [messages])
 
   const sendMessage = useCallback(async (text: string) => {
     if (isStreaming) return
@@ -52,6 +79,14 @@ export function useChat() {
               m.id === assistantId ? { ...m, content: m.content + event.delta } : m
             )
           )
+        } else if (event.type === 'error') {
+          setMessages(prev =>
+            prev.map(m =>
+              m.id === assistantId
+                ? { ...m, content: m.content || '', isError: true, errorMessage: event.message }
+                : m
+            )
+          )
         }
       }
     } catch (err) {
@@ -59,7 +94,7 @@ export function useChat() {
         setMessages(prev =>
           prev.map(m =>
             m.id === assistantId
-              ? { ...m, content: m.content || '[Error: failed to get a response]' }
+              ? { ...m, content: m.content || '', isError: true, errorMessage: 'Failed to get a response. Please try again.' }
               : m
           )
         )
@@ -75,7 +110,10 @@ export function useChat() {
     }
   }, [isStreaming, messages])
 
-  const clearMessages = useCallback(() => setMessages([]), [])
+  const clearMessages = useCallback(() => {
+    setMessages([])
+    localStorage.removeItem(STORAGE_KEY)
+  }, [])
 
   const stopStreaming = useCallback(() => {
     abortRef.current?.abort()

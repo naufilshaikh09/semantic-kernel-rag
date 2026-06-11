@@ -15,7 +15,7 @@ public static class ChatEndpoints
         group.MapPost("/", async (ChatRequest req, IRagService rag, CancellationToken ct) =>
         {
             var (reply, sources) = await rag.ChatAsync(req.Message, req.History, ct);
-            var sourceDtos = sources.Select(s => new SourceChunk(s.DocumentName, s.ChunkIndex, s.PageNumber, s.Excerpt)).ToList();
+            var sourceDtos = sources.Select(s => new SourceChunk(s.DocumentName, s.ChunkIndex, s.PageNumber, s.Excerpt, s.Score)).ToList();
             return Results.Ok(new ChatResponse(reply, sourceDtos));
         })
         .WithName("Chat")
@@ -34,7 +34,7 @@ public static class ChatEndpoints
                     string line;
                     if (chunk is SourcesChunk sc)
                     {
-                        var sourceDtos = sc.Sources.Select(s => new SourceChunk(s.DocumentName, s.ChunkIndex, s.PageNumber, s.Excerpt));
+                        var sourceDtos = sc.Sources.Select(s => new SourceChunk(s.DocumentName, s.ChunkIndex, s.PageNumber, s.Excerpt, s.Score));
                         var json = JsonSerializer.Serialize(sourceDtos, JsonOpts);
                         line = $"event: sources\ndata: {json}\n\n";
                     }
@@ -42,6 +42,11 @@ public static class ChatEndpoints
                     {
                         if (string.IsNullOrEmpty(tc.Delta)) continue;
                         line = $"data: {tc.Delta}\n\n";
+                    }
+                    else if (chunk is ErrorChunk ec)
+                    {
+                        var json = JsonSerializer.Serialize(new { error = ec.Message }, JsonOpts);
+                        line = $"event: error\ndata: {json}\n\n";
                     }
                     else continue;
 
@@ -59,6 +64,6 @@ public static class ChatEndpoints
     }
 }
 
-public record SourceChunk(string DocumentName, int ChunkIndex, int PageNumber, string Excerpt);
+public record SourceChunk(string DocumentName, int ChunkIndex, int PageNumber, string Excerpt, double Score);
 public record ChatRequest(string Message, IReadOnlyList<HistoryMessage>? History = null);
 public record ChatResponse(string Reply, IReadOnlyList<SourceChunk>? Sources = null);

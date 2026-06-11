@@ -45,9 +45,10 @@ public static class DocumentEndpoints
                 if (segments.Count == 0 || segments.All(s => string.IsNullOrWhiteSpace(s.Text)))
                     return Results.UnprocessableEntity(new { Error = "Could not extract any text from the file. It may be a scanned image PDF with no selectable text." });
 
+                int chunkCount;
                 try
                 {
-                    await rag.IndexDocumentAsync(file.FileName, segments, ct);
+                    chunkCount = await rag.IndexDocumentAsync(file.FileName, segments, ct);
                 }
                 catch (InvalidOperationException ex)
                 {
@@ -59,7 +60,7 @@ public static class DocumentEndpoints
                     return Results.Problem(title: "Indexing failed", detail: ex.Message, statusCode: 500);
                 }
 
-                return Results.Accepted("/api/documents", new { file.FileName, Status = "Indexed" });
+                return Results.Accepted("/api/documents", new { file.FileName, Status = "Indexed", ChunkCount = chunkCount });
             }
             catch (Exception ex)
             {

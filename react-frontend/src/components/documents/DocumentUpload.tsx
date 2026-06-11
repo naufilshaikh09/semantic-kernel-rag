@@ -2,6 +2,7 @@ import { useRef } from 'react'
 import { Upload, FileText, Loader2, AlertCircle, CheckCircle2, Trash2 } from 'lucide-react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { listDocuments, uploadDocument, deleteDocument } from '@/api/client'
+import type { UploadResult } from '@/api/client'
 import { cn } from '@/lib/utils'
 
 export function DocumentUpload() {
@@ -14,7 +15,7 @@ export function DocumentUpload() {
     retry: 2,
   })
 
-  const upload = useMutation({
+  const upload = useMutation<UploadResult, Error, File>({
     mutationFn: (file: File) => uploadDocument(file),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['documents'] }),
   })
@@ -29,6 +30,8 @@ export function DocumentUpload() {
     if (file) upload.mutate(file)
     if (fileRef.current) fileRef.current.value = ''
   }
+
+  const isDuplicate = upload.isError && upload.error?.message?.toLowerCase().includes('already indexed')
 
   return (
     <div className="p-3 space-y-3">
@@ -56,16 +59,20 @@ export function DocumentUpload() {
       </button>
 
       {upload.isError && (
-        <div className="flex items-center gap-1.5 text-xs text-red-400 px-1">
-          <AlertCircle size={12} />
-          {upload.error instanceof Error ? upload.error.message : 'Upload failed'}
+        <div className="flex items-start gap-1.5 text-xs px-1">
+          <AlertCircle size={12} className={cn('flex-shrink-0 mt-0.5', isDuplicate ? 'text-amber-400' : 'text-red-400')} />
+          <span className={isDuplicate ? 'text-amber-400' : 'text-red-400'}>
+            {isDuplicate
+              ? 'Already indexed. Delete it first to re-upload.'
+              : (upload.error instanceof Error ? upload.error.message : 'Upload failed')}
+          </span>
         </div>
       )}
 
       {upload.isSuccess && (
         <div className="flex items-center gap-1.5 text-xs text-green-400 px-1">
           <CheckCircle2 size={12} />
-          Indexed successfully
+          Indexed {upload.data.chunkCount} chunk{upload.data.chunkCount !== 1 ? 's' : ''}
         </div>
       )}
 

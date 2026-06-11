@@ -19,6 +19,9 @@ var aiOptions = builder.Configuration
     .GetSection(AiOptions.SectionName)
     .Get<AiOptions>() ?? new AiOptions();
 
+builder.Services.Configure<RagOptions>(
+    builder.Configuration.GetSection(RagOptions.SectionName));
+
 var kernelBuilder = builder.Services.AddKernel();
 
 if (aiOptions.Provider.Equals("AzureOpenAI", StringComparison.OrdinalIgnoreCase))

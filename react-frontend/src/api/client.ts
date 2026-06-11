@@ -10,6 +10,7 @@ export interface HistoryMessage {
 export type StreamEvent =
   | { type: 'text'; delta: string }
   | { type: 'sources'; sources: SourceChunk[] }
+  | { type: 'error'; message: string }
 
 export async function chatOnce(message: string, history?: HistoryMessage[]): Promise<{ reply: string; sources: SourceChunk[] }> {
   const res = await fetch(`${BASE_URL}/chat`, {
@@ -54,6 +55,10 @@ export async function* chatStreamFetch(
           if (currentEvent === 'sources') {
             yield { type: 'sources', sources: JSON.parse(data) as SourceChunk[] }
             currentEvent = ''
+          } else if (currentEvent === 'error') {
+            const parsed = JSON.parse(data) as { error: string }
+            yield { type: 'error', message: parsed.error }
+            currentEvent = ''
           } else {
             yield { type: 'text', delta: data }
           }
@@ -71,7 +76,13 @@ export async function listDocuments(): Promise<string[]> {
   return res.json() as Promise<string[]>
 }
 
-export async function uploadDocument(file: File): Promise<void> {
+export interface UploadResult {
+  fileName: string
+  status: string
+  chunkCount: number
+}
+
+export async function uploadDocument(file: File): Promise<UploadResult> {
   const form = new FormData()
   form.append('file', file)
   const res = await fetch(`${BASE_URL}/documents/upload`, {
@@ -86,6 +97,7 @@ export async function uploadDocument(file: File): Promise<void> {
     } catch { /* non-JSON response */ }
     throw new Error(String(detail))
   }
+  return res.json() as Promise<UploadResult>
 }
 
 export async function deleteDocument(documentName: string): Promise<void> {

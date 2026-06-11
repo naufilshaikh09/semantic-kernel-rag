@@ -1,0 +1,24 @@
+#pragma warning disable SKEXP0001
+
+using Microsoft.Extensions.VectorData;
+
+namespace SemanticRag.Api.Models;
+
+public sealed class DocumentChunk
+{
+    [VectorStoreKey]
+    public Guid Id { get; set; } = Guid.NewGuid();
+
+    [VectorStoreData]
+    public string DocumentName { get; set; } = string.Empty;
+
+    [VectorStoreData]
+    public string Content { get; set; } = string.Empty;
+
+    [VectorStoreData]
+    public int ChunkIndex { get; set; }
+
+    // text-embedding-3-small = 1536 dimensions
+    [VectorStoreVector(1536)]
+    public ReadOnlyMemory<float> Embedding { get; set; }
+}

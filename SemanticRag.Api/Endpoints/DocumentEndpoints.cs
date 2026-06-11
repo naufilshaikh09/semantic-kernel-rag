@@ -16,16 +16,58 @@ public static class DocumentEndpoints
         .WithName("ListDocuments")
         .WithSummary("List indexed document names");
 
-        group.MapPost("/upload", async (IFormFile file, IRagService rag, CancellationToken ct) =>
+        group.MapPost("/upload", async (
+            IFormFile file,
+            IEnumerable<ITextExtractor> extractors,
+            IRagService rag,
+            ILoggerFactory loggerFactory,
+            CancellationToken ct) =>
         {
-            // TODO: extract text from file (PDF, DOCX, etc.) and index with real embeddings
-            using var reader = new StreamReader(file.OpenReadStream());
-            var content = await reader.ReadToEndAsync(ct);
-            await rag.IndexDocumentAsync(file.FileName, content, ct);
-            return Results.Accepted($"/api/documents", new { file.FileName, Status = "Queued (stub — indexing not yet implemented)" });
+            var logger = loggerFactory.CreateLogger("DocumentUpload");
+            try
+            {
+                var extractor = extractors.FirstOrDefault(e => e.CanHandle(file.FileName));
+                if (extractor is null)
+                    return Results.BadRequest(new { Error = $"Unsupported file type '{Path.GetExtension(file.FileName)}'. Supported: .txt, .md, .csv, .pdf" });
+
+                string text;
+                try
+                {
+                    using var stream = file.OpenReadStream();
+                    text = await extractor.ExtractAsync(stream, file.FileName, ct);
+                }
+                catch (Exception ex)
+                {
+                    logger.LogError(ex, "Text extraction failed for {FileName}", file.FileName);
+                    return Results.BadRequest(new { Error = $"Could not read '{file.FileName}': {ex.Message}" });
+                }
+
+                if (string.IsNullOrWhiteSpace(text))
+                    return Results.UnprocessableEntity(new { Error = "Could not extract any text from the file. It may be a scanned image PDF with no selectable text." });
+
+                try
+                {
+                    await rag.IndexDocumentAsync(file.FileName, text, ct);
+                }
+                catch (Exception ex)
+                {
+                    logger.LogError(ex, "Indexing failed for {FileName}", file.FileName);
+                    return Results.Problem(
+                        title: "Indexing failed",
+                        detail: ex.Message,
+                        statusCode: 500);
+                }
+
+                return Results.Accepted("/api/documents", new { file.FileName, Status = "Indexed" });
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "Unexpected error uploading {FileName}", file.FileName);
+                return Results.Problem(title: "Upload failed", detail: ex.Message, statusCode: 500);
+            }
         })
         .WithName("UploadDocument")
-        .WithSummary("Upload a document for RAG indexing (stub)")
+        .WithSummary("Upload and index a document (.txt, .md, .csv, .pdf)")
         .DisableAntiforgery();
 
         return app;

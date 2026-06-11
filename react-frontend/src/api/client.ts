@@ -56,5 +56,12 @@ export async function uploadDocument(file: File): Promise<void> {
     method: 'POST',
     body: form,
   })
-  if (!res.ok) throw new Error(`Upload failed: ${res.statusText}`)
+  if (!res.ok) {
+    let detail = res.statusText
+    try {
+      const body = await res.json() as Record<string, unknown>
+      detail = (body.error ?? body.Error ?? body.detail ?? body.title ?? res.statusText) as string
+    } catch { /* non-JSON response */ }
+    throw new Error(String(detail))
+  }
 }

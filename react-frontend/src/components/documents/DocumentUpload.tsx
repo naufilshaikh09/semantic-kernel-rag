@@ -1,5 +1,5 @@
 import { useRef } from 'react'
-import { Upload, FileText, Loader2, AlertCircle } from 'lucide-react'
+import { Upload, FileText, Loader2, AlertCircle, CheckCircle2 } from 'lucide-react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { listDocuments, uploadDocument } from '@/api/client'
 import { cn } from '@/lib/utils'
@@ -47,26 +47,27 @@ export function DocumentUpload() {
         ) : (
           <Upload size={13} />
         )}
-        {upload.isPending ? 'Uploading...' : 'Upload document'}
+        {upload.isPending ? 'Indexing...' : 'Upload document (.txt .md .pdf)'}
       </button>
 
       {upload.isError && (
         <div className="flex items-center gap-1.5 text-xs text-red-400 px-1">
           <AlertCircle size={12} />
-          Upload failed
+          {upload.error instanceof Error ? upload.error.message : 'Upload failed'}
         </div>
       )}
 
       {upload.isSuccess && (
-        <div className="text-xs text-green-400 px-1">
-          Uploaded (indexing is a placeholder)
+        <div className="flex items-center gap-1.5 text-xs text-green-400 px-1">
+          <CheckCircle2 size={12} />
+          Indexed successfully
         </div>
       )}
 
       <input
         ref={fileRef}
         type="file"
-        accept=".txt,.md,.pdf,.docx"
+        accept=".txt,.md,.csv,.pdf"
         onChange={handleFileChange}
         className="hidden"
         aria-label="Choose file to upload"
@@ -84,7 +85,9 @@ export function DocumentUpload() {
           ))}
         </ul>
       ) : (
-        <p className="text-xs text-gray-600 px-1">No documents uploaded yet</p>
+        <p className="text-xs text-gray-600 px-1">
+          No documents indexed yet. Upload a .txt, .md, or .pdf file.
+        </p>
       )}
     </div>
   )
